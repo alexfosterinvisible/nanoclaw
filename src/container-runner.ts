@@ -33,6 +33,8 @@ import { RegisteredGroup } from './types.js';
 const OUTPUT_START_MARKER = '---NANOCLAW_OUTPUT_START---';
 const OUTPUT_END_MARKER = '---NANOCLAW_OUTPUT_END---';
 
+let _activeContainerCount = 0;
+
 export interface ContainerInput {
   prompt: string;
   sessionId?: string;
@@ -271,6 +273,27 @@ export async function runContainerAgent(
   onOutput?: (output: ContainerOutput) => Promise<void>,
 ): Promise<ContainerOutput> {
   const startTime = Date.now();
+  const groupIpcDir = resolveGroupIpcPath(group.folder);
+  fs.mkdirSync(groupIpcDir, { recursive: true });
+  _activeContainerCount++;
+  let messageCount = 0;
+  const writeStatus = () => {
+    fs.writeFileSync(
+      path.join(groupIpcDir, 'status.json'),
+      JSON.stringify(
+        {
+          queueDepth: 0,
+          activeContainers: _activeContainerCount,
+          startTime,
+          messageCount,
+          timestamp: new Date().toISOString(),
+        },
+        null,
+        2,
+      ),
+    );
+  };
+  writeStatus();
 
   const groupDir = resolveGroupFolderPath(group.folder);
   fs.mkdirSync(groupDir, { recursive: true });
@@ -368,6 +391,8 @@ export async function runContainerAgent(
             // Call onOutput for all markers (including null results)
             // so idle timers start even for "silent" query completions.
             outputChain = outputChain.then(() => onOutput(parsed));
+            messageCount++;
+            writeStatus();
           } catch (err) {
             logger.warn(
               { group: group.name, error: err },
@@ -433,6 +458,7 @@ export async function runContainerAgent(
     };
 
     container.on('close', (code) => {
+      _activeContainerCount--;
       clearTimeout(timeout);
       const duration = Date.now() - startTime;
 

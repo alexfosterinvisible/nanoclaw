@@ -191,6 +191,37 @@ server.tool(
 );
 
 server.tool(
+  'get_status',
+  'Get current load status: queue depth, active containers, session age, and message count for this container run.',
+  {},
+  async () => {
+    const statusFile = path.join(IPC_DIR, 'status.json');
+
+    try {
+      if (!fs.existsSync(statusFile)) {
+        return { content: [{ type: 'text' as const, text: 'Status not available yet.' }] };
+      }
+
+      const raw = fs.readFileSync(statusFile, 'utf-8');
+      const status = JSON.parse(raw);
+      if (status.startTime) {
+        status.sessionAgeMs = Date.now() - status.startTime;
+        delete status.startTime;
+      }
+
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify(status, null, 2) }],
+      };
+    } catch (err) {
+      return {
+        content: [{ type: 'text' as const, text: `Error reading status: ${err instanceof Error ? err.message : String(err)}` }],
+        isError: true,
+      };
+    }
+  },
+);
+
+server.tool(
   'pause_task',
   'Pause a scheduled task. It will not run until resumed.',
   { task_id: z.string().describe('The task ID to pause') },
